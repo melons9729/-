@@ -1,0 +1,1393 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>閃電養車記帳 Web</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for Statistical Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) for direct .xlsx / .csv import & export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F1F5F9;
+      color: #0F172A;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: contain;
+    }
+    /* Custom scrollbar for clean mobile/desktop feel */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    .tab-active {
+      color: #2563EB;
+    }
+    .tab-active svg {
+      stroke: #2563EB;
+      transform: translateY(-1px);
+    }
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 12px);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade {
+      animation: fadeIn 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-100 select-none">
+
+  <!-- Top Header Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base font-bold tracking-tight leading-tight">閃電養車記帳</h1>
+          <p id="header-subtitle" class="text-[11px] text-slate-400">本機離線資料庫 · 即時儲存</p>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-[11px] text-slate-400">本月支出</div>
+        <div id="header-month-total" class="text-base font-extrabold text-amber-400 tabular-nums">HK$0</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notification Banner (Replaces alert()) -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-3.5 pt-4 pb-24">
+
+    <!-- ==================== TAB 1: 快速記帳 (ENTRY) ==================== -->
+    <section id="view-entry" class="animate-fade space-y-4">
+      
+      <!-- Expense / Income Type Switcher & Amount Display Card -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 w-full">
+            <button type="button" id="btn-type-expense" onclick="setRecordType('expense')"
+              class="flex-1 py-2 text-sm font-bold rounded-lg bg-slate-900 text-white shadow-sm transition-all">
+              支出紀錄
+            </button>
+            <button type="button" id="btn-type-income" onclick="setRecordType('income')"
+              class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+              收入紀錄
+            </button>
+          </div>
+        </div>
+
+        <!-- Amount Input Box -->
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-all">
+          <div class="flex items-center justify-between text-xs text-slate-500 mb-1">
+            <span>金額 (HKD)</span>
+            <span id="selected-category-badge" class="font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">分類：停車場</span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-bold text-slate-400">$</span>
+            <input type="number" inputmode="decimal" step="0.01" id="input-amount" placeholder="0"
+              class="w-full bg-transparent text-3xl sm:text-4xl font-extrabold text-slate-900 focus:outline-none tabular-nums" />
+            <button type="button" onclick="clearAmount()" class="text-xs font-medium text-slate-400 hover:text-slate-600 px-2 py-1 rounded-lg bg-slate-200/60">
+              清除
+            </button>
+          </div>
+          <!-- Quick Amount Increment Chips -->
+          <div class="flex flex-wrap gap-1.5 mt-3 pt-2.5 border-t border-slate-200/70">
+            <button type="button" onclick="addQuickAmount(10)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+10</button>
+            <button type="button" onclick="addQuickAmount(20)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+20</button>
+            <button type="button" onclick="addQuickAmount(50)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+50</button>
+            <button type="button" onclick="addQuickAmount(100)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+100</button>
+            <button type="button" onclick="addQuickAmount(200)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+200</button>
+            <button type="button" onclick="addQuickAmount(500)" class="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white border border-slate-200 text-slate-700 active:scale-95 transition">+500</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Grid Selector -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-800">選擇分類</h2>
+          <button type="button" onclick="openAddCategoryModal()" class="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50">
+            <span>+ 新增分類</span>
+          </button>
+        </div>
+        <div id="category-grid" class="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+
+      <!-- Date & Note Details Card -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 mb-1">日期</label>
+            <input type="date" id="input-date"
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-800 focus:outline-none focus:border-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 mb-1">備註（選填）</label>
+            <input type="text" id="input-note" placeholder="例如：super、隧道、領展停車場..."
+              class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-blue-500" />
+          </div>
+        </div>
+
+        <!-- Quick Note Tags -->
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+          <span class="text-[11px] text-slate-400 mr-1">常用備註：</span>
+          <button type="button" onclick="appendNote('super')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">super</button>
+          <button type="button" onclick="appendNote('快充')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">快充</button>
+          <button type="button" onclick="appendNote('易充站')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">易充站</button>
+          <button type="button" onclick="appendNote('月租')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">月租</button>
+          <button type="button" onclick="appendNote('隧道費')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">隧道費</button>
+          <button type="button" onclick="appendNote('換輪胎')" class="px-2.5 py-1 text-xs rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition">換輪胎</button>
+        </div>
+
+        <!-- Submit Button -->
+        <button type="button" onclick="saveNewRecord()"
+          class="w-full py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-base shadow-md shadow-blue-600/20 transition-all flex items-center justify-center gap-2 mt-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+          <span>儲存這筆紀錄</span>
+        </button>
+      </div>
+
+      <!-- Recent 5 Records Quick Preview -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">最近 5 筆紀錄</h3>
+          <button type="button" onclick="switchTab('ledger')" class="text-xs font-semibold text-blue-600">查看全部 →</button>
+        </div>
+        <div id="recent-list" class="divide-y divide-slate-100">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 帳目明細 (LEDGER) ==================== -->
+    <section id="view-ledger" class="hidden animate-fade space-y-3">
+      <!-- Filter & Search Bar -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-3.5 space-y-2.5">
+        <div class="relative">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+          </svg>
+          <input type="text" id="filter-search" oninput="resetAndRenderLedger()" placeholder="搜尋備註關鍵字（例如：super、停車場...）"
+            class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-blue-500" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <select id="filter-year" onchange="resetAndRenderLedger()" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+            <option value="ALL">所有年份</option>
+          </select>
+          <select id="filter-month" onchange="resetAndRenderLedger()" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+            <option value="ALL">所有月份</option>
+            <option value="01">1 月</option>
+            <option value="02">2 月</option>
+            <option value="03">3 月</option>
+            <option value="04">4 月</option>
+            <option value="05">5 月</option>
+            <option value="06">6 月</option>
+            <option value="07">7 月</option>
+            <option value="08">8 月</option>
+            <option value="09">9 月</option>
+            <option value="10">10 月</option>
+            <option value="11">11 月</option>
+            <option value="12">12 月</option>
+          </select>
+          <select id="filter-category" onchange="resetAndRenderLedger()" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+            <option value="ALL">所有分類</option>
+          </select>
+        </div>
+        <!-- Filtered Summary Bar -->
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+          <span id="ledger-count-label" class="text-slate-500 font-medium">共 0 筆紀錄</span>
+          <div class="flex items-center gap-3 font-bold tabular-nums">
+            <span id="ledger-expense-sum" class="text-slate-800">支出：$0</span>
+            <span id="ledger-income-sum" class="text-emerald-600">收入：$0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ledger List Container -->
+      <div id="ledger-list" class="space-y-2">
+        <!-- Populated dynamically with pagination -->
+      </div>
+
+      <!-- Load More Button -->
+      <div id="ledger-load-more-wrap" class="hidden pt-2 text-center">
+        <button type="button" onclick="loadMoreLedger()" class="px-5 py-2.5 rounded-xl bg-white border border-slate-200 shadow-sm text-xs font-bold text-slate-700 hover:bg-slate-50">
+          載入更多紀錄...
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 統計報表 (ANALYTICS) ==================== -->
+    <section id="view-analytics" class="hidden animate-fade space-y-4">
+      <!-- KPI Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-sm">
+          <div class="text-xs text-slate-400 font-medium">累計總支出</div>
+          <div id="stat-total-expense" class="text-lg sm:text-xl font-extrabold text-slate-900 mt-1 tabular-nums">$0</div>
+          <div id="stat-expense-count" class="text-[11px] text-slate-500 mt-0.5">0 筆支出</div>
+        </div>
+        <div class="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-sm">
+          <div class="text-xs text-slate-400 font-medium">累計總收入</div>
+          <div id="stat-total-income" class="text-lg sm:text-xl font-extrabold text-emerald-600 mt-1 tabular-nums">$0</div>
+          <div id="stat-income-count" class="text-[11px] text-slate-500 mt-0.5">0 筆收入</div>
+        </div>
+        <div class="col-span-2 sm:col-span-1 bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-sm">
+          <div class="text-xs text-slate-400 font-medium">最多開支分類</div>
+          <div id="stat-top-category" class="text-lg sm:text-xl font-extrabold text-blue-600 mt-1">-</div>
+          <div id="stat-top-category-amt" class="text-[11px] text-slate-500 mt-0.5">$0</div>
+        </div>
+      </div>
+
+      <!-- Annual Trend Chart Card -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">歷年年度總支出趨勢</h3>
+        <div class="relative h-56 w-full">
+          <canvas id="chart-annual"></canvas>
+        </div>
+      </div>
+
+      <!-- Category Breakdown Chart Card -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-slate-800">各分類支出佔比</h3>
+          <select id="stat-chart-year" onchange="renderAnalytics()" class="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">
+            <option value="ALL">全部年份</option>
+          </select>
+        </div>
+        <div class="relative h-56 w-full">
+          <canvas id="chart-category"></canvas>
+        </div>
+      </div>
+
+      <!-- Year x Category Matrix Table -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
+        <h3 class="text-sm font-bold text-slate-800 mb-2.5">歷年各分類支出明細總表</h3>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table id="matrix-table" class="w-full text-xs text-right border-collapse whitespace-nowrap">
+            <!-- Populated dynamically -->
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: 匯入與備份 (BACKUP) ==================== -->
+    <section id="view-backup" class="hidden animate-fade space-y-4">
+      
+      <!-- Import Old Records Card -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-900">匯入歷史紀錄（Excel / CSV / JSON）</h2>
+            <p class="text-xs text-slate-500 mt-0.5 leading-relaxed">
+              可直接選取你之前匯出嘅 <strong>「閃電記帳Pro_2015至2026完整紀錄.xlsx」</strong>、CSV 檔，或本系統備份 JSON 檔，一鍵將 4,362 筆十年舊帳完整載入！
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3 pt-1">
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+            <input type="radio" name="import-mode" value="merge" checked class="accent-blue-600" />
+            <span>合併至現有資料（自動略過重複）</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+            <input type="radio" name="import-mode" value="replace" class="accent-blue-600" />
+            <span>覆蓋全部舊資料</span>
+          </label>
+        </div>
+
+        <label class="block w-full cursor-pointer">
+          <input type="file" id="file-import-input" accept=".xlsx,.xls,.csv,.json" onchange="handleFileImport(event)" class="hidden" />
+          <div class="w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/60 hover:bg-blue-50 text-center transition">
+            <span class="text-sm font-bold text-blue-700">點擊選擇檔案匯入 (.xlsx / .csv / .json)</span>
+            <p class="text-[11px] text-blue-500 mt-0.5">支援多工作表 Excel（自動讀取支出明細與收入明細）</p>
+          </div>
+        </label>
+      </div>
+
+      <!-- Export Backup Card -->
+      <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-3">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-slate-900">匯出備份與 Excel 表格</h2>
+            <p class="text-xs text-slate-500 mt-0.5">建議每隔一段時間匯出備份存到 Google Drive 或手機下載資料夾。</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button type="button" onclick="exportToExcel()"
+            class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+            <span>匯出完整 Excel (.xlsx)</span>
+          </button>
+          <button type="button" onclick="exportToCSV()"
+            class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition">
+            <span>匯出 CSV 表格 (.csv)</span>
+          </button>
+          <button type="button" onclick="exportToJSON()"
+            class="sm:col-span-2 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-2 transition">
+            <span>匯出完整本機還原檔 (.json)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Honor Phone Home Screen Tip -->
+      <div class="bg-amber-50 rounded-2xl p-4 border border-amber-200/80 space-y-1.5">
+        <h3 class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+          <span>💡 榮耀手機點樣當成獨立 App 使用？</span>
+        </h3>
+        <p class="text-xs text-amber-800 leading-relaxed">
+          用榮耀手機瀏覽器（或 Chrome）打開呢個網頁後，點右下角或右上角選單 <strong>「加到主畫面 / 添加到桌面」</strong>，桌面就會出現「閃電養車記帳」圖示，以後撳一下即開即入數，資料自動保存在你部機入面！
+        </p>
+      </div>
+
+      <!-- Danger Zone: Reset Data -->
+      <div class="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-sm flex items-center justify-between">
+        <div>
+          <h3 class="text-xs font-bold text-rose-700">重設所有本機資料</h3>
+          <p class="text-[11px] text-slate-500">清空目前瀏覽器內儲存的所有帳目紀錄</p>
+        </div>
+        <button type="button" onclick="confirmClearAllData()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition">
+          清空資料
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Bottom Navigation Bar (Mobile-First) -->
+  <nav class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 z-30 safe-bottom">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 h-16">
+      <button type="button" onclick="switchTab('entry')" id="nav-entry" class="tab-active flex flex-col items-center justify-center gap-1 text-slate-500 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span class="text-[11px] font-bold">記一筆</span>
+      </button>
+      <button type="button" onclick="switchTab('ledger')" id="nav-ledger" class="flex flex-col items-center justify-center gap-1 text-slate-500 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        </svg>
+        <span class="text-[11px] font-bold">明細搜尋</span>
+      </button>
+      <button type="button" onclick="switchTab('analytics')" id="nav-analytics" class="flex flex-col items-center justify-center gap-1 text-slate-500 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
+        </svg>
+        <span class="text-[11px] font-bold">統計報表</span>
+      </button>
+      <button type="button" onclick="switchTab('backup')" id="nav-backup" class="flex flex-col items-center justify-center gap-1 text-slate-500 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+        </svg>
+        <span class="text-[11px] font-bold">匯入備份</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Modal: Add Custom Category -->
+  <div id="modal-category" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-slate-900">新增自訂分類</h3>
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">分類名稱</label>
+        <input type="text" id="new-cat-name" placeholder="例如：洗車、保險、牌費..." class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-blue-500" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">選擇圖示</label>
+        <div id="emoji-picker" class="grid grid-cols-6 gap-2 text-xl">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="closeAddCategoryModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold">取消</button>
+        <button type="button" onclick="confirmAddCategory()" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">確定新增</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Record -->
+  <div id="modal-edit" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3.5">
+      <h3 class="text-base font-bold text-slate-900">編輯帳目紀錄</h3>
+      <input type="hidden" id="edit-record-id" />
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">類型</label>
+          <select id="edit-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold">
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">分類</label>
+          <select id="edit-category" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold"></select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">日期</label>
+          <input type="date" id="edit-date" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">金額 (HKD)</label>
+          <input type="number" step="0.01" id="edit-amount" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">備註</label>
+        <input type="text" id="edit-note" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="deleteEditingRecord()" class="px-3.5 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold">刪除</button>
+        <button type="button" onclick="closeEditModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold">取消</button>
+        <button type="button" onclick="saveEditedRecord()" class="flex-1 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold">儲存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Custom Confirmation Dialog (Replaces confirm()) -->
+  <div id="modal-confirm" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xs w-full p-5 shadow-xl space-y-4 text-center">
+      <h3 id="confirm-title" class="text-base font-bold text-slate-900">確認操作</h3>
+      <p id="confirm-message" class="text-xs text-slate-600 leading-relaxed"></p>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold">取消</button>
+        <button type="button" id="confirm-ok-btn" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-bold">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== STATE & STORAGE KEYS ====================
+    const STORAGE_RECORDS_KEY = 'lightning_car_records_v1';
+    const STORAGE_CATEGORIES_KEY = 'lightning_car_categories_v1';
+
+    // Default categories tailored to the user's vehicle bookkeeping history
+    const DEFAULT_CATEGORIES = [
+      { name: '停車場', icon: '🅿️', type: 'expense' },
+      { name: '充電', icon: '⚡', type: 'expense' },
+      { name: '油費', icon: '⛽', type: 'expense' },
+      { name: '維修', icon: '🔧', type: 'expense' },
+      { name: '突發', icon: '⚠️', type: 'expense' },
+      { name: '隊道', icon: '🛣️', type: 'expense' },
+      { name: '浪費', icon: '💸', type: 'expense' },
+      { name: '洗車保養', icon: '🧽', type: 'expense' },
+      { name: '牌費保險', icon: '🛡️', type: 'expense' },
+      { name: '收入', icon: '💰', type: 'income' }
+    ];
+
+    // Sample starter records from the user's actual recent history if storage is completely empty
+    const STARTER_RECORDS = [
+      { id: 'init-1', type: 'expense', category: '突發', amount: 88, date: '2026-11-26', note: '' },
+      { id: 'init-2', type: 'expense', category: '充電', amount: 112, date: '2026-11-25', note: 'super' },
+      { id: 'init-3', type: 'expense', category: '停車場', amount: 26, date: '2026-11-24', note: '' },
+      { id: 'init-4', type: 'income', category: '收入', amount: 2000, date: '2024-09-20', note: '易充站' }
+    ];
+
+    let records = [];
+    let categories = [];
+    let currentRecordType = 'expense';
+    let selectedCategory = '停車場';
+    let selectedNewCatEmoji = '🚗';
+    let ledgerPageSize = 50;
+    let ledgerCurrentLimit = 50;
+    let annualChartInstance = null;
+    let categoryChartInstance = null;
+
+    // ==================== INITIALIZATION ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      loadFromStorage();
+      setTodayDate();
+      renderCategoryGrid();
+      refreshAllViews();
+    });
+
+    function loadFromStorage() {
+      try {
+        const savedCats = localStorage.getItem(STORAGE_CATEGORIES_KEY);
+        categories = savedCats ? JSON.parse(savedCats) : [...DEFAULT_CATEGORIES];
+
+        const savedRecs = localStorage.getItem(STORAGE_RECORDS_KEY);
+        if (savedRecs) {
+          records = JSON.parse(savedRecs);
+        } else {
+          records = [...STARTER_RECORDS];
+          saveRecordsToStorage();
+        }
+      } catch (e) {
+        console.error('Storage read error:', e);
+        categories = [...DEFAULT_CATEGORIES];
+        records = [...STARTER_RECORDS];
+      }
+    }
+
+    function saveRecordsToStorage() {
+      try {
+        localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(records));
+      } catch (e) {
+        showToast('儲存空間已滿，建議先匯出備份檔！', 'error');
+      }
+    }
+
+    function saveCategoriesToStorage() {
+      try {
+        localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(categories));
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function setTodayDate() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      document.getElementById('input-date').value = `${yyyy}-${mm}-${dd}`;
+    }
+
+    // ==================== TOAST NOTIFICATION ====================
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const bgClass = type === 'error' ? 'bg-rose-600' : type === 'info' ? 'bg-slate-800' : 'bg-emerald-600';
+      toast.className = `${bgClass} text-white text-xs font-bold px-4 py-3 rounded-xl shadow-lg flex items-center justify-between animate-fade`;
+      toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => toast.remove(), 250);
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ==================== TAB NAVIGATION ====================
+    function switchTab(tabName) {
+      ['entry', 'ledger', 'analytics', 'backup'].forEach(t => {
+        document.getElementById(`view-${t}`).classList.add('hidden');
+        document.getElementById(`nav-${t}`).classList.remove('tab-active');
+      });
+      document.getElementById(`view-${tabName}`).classList.remove('hidden');
+      document.getElementById(`nav-${tabName}`).classList.add('tab-active');
+
+      if (tabName === 'ledger') {
+        populateFilterDropdowns();
+        resetAndRenderLedger();
+      } else if (tabName === 'analytics') {
+        populateStatYearDropdown();
+        renderAnalytics();
+      }
+    }
+
+    // ==================== QUICK ENTRY LOGIC ====================
+    function setRecordType(type) {
+      currentRecordType = type;
+      const btnExp = document.getElementById('btn-type-expense');
+      const btnInc = document.getElementById('btn-type-income');
+
+      if (type === 'expense') {
+        btnExp.className = 'flex-1 py-2 text-sm font-bold rounded-lg bg-slate-900 text-white shadow-sm transition-all';
+        btnInc.className = 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+        const firstExp = categories.find(c => c.type === 'expense');
+        if (firstExp) selectCategory(firstExp.name);
+      } else {
+        btnInc.className = 'flex-1 py-2 text-sm font-bold rounded-lg bg-emerald-600 text-white shadow-sm transition-all';
+        btnExp.className = 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+        const firstInc = categories.find(c => c.type === 'income') || { name: '收入' };
+        selectCategory(firstInc.name);
+      }
+      renderCategoryGrid();
+    }
+
+    function renderCategoryGrid() {
+      const grid = document.getElementById('category-grid');
+      const filteredCats = categories.filter(c => c.type === currentRecordType);
+      grid.innerHTML = filteredCats.map(cat => {
+        const isSelected = cat.name === selectedCategory;
+        const activeClass = isSelected
+          ? (currentRecordType === 'expense'
+              ? 'border-blue-600 bg-blue-50 text-blue-700 ring-2 ring-blue-200'
+              : 'border-emerald-600 bg-emerald-50 text-emerald-700 ring-2 ring-emerald-200')
+          : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100';
+
+        return `
+          <button type="button" onclick="selectCategory('${escapeHtml(cat.name)}')"
+            class="flex flex-col items-center justify-center p-2.5 rounded-xl border transition-all active:scale-95 ${activeClass}">
+            <span class="text-xl mb-1">${cat.icon}</span>
+            <span class="text-xs font-bold truncate w-full text-center">${escapeHtml(cat.name)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectCategory(catName) {
+      selectedCategory = catName;
+      document.getElementById('selected-category-badge').textContent = `分類：${catName}`;
+      renderCategoryGrid();
+    }
+
+    function addQuickAmount(val) {
+      const input = document.getElementById('input-amount');
+      const current = parseFloat(input.value) || 0;
+      input.value = Math.round((current + val) * 100) / 100;
+    }
+
+    function clearAmount() {
+      document.getElementById('input-amount').value = '';
+      document.getElementById('input-amount').focus();
+    }
+
+    function appendNote(text) {
+      const input = document.getElementById('input-note');
+      const existing = input.value.trim();
+      input.value = existing ? `${existing} ${text}` : text;
+    }
+
+    function saveNewRecord() {
+      const amountVal = parseFloat(document.getElementById('input-amount').value);
+      const dateVal = document.getElementById('input-date').value;
+      const noteVal = document.getElementById('input-note').value.trim();
+
+      if (!amountVal || amountVal <= 0) {
+        showToast('請輸入有效金額！', 'error');
+        document.getElementById('input-amount').focus();
+        return;
+      }
+      if (!dateVal) {
+        showToast('請選擇日期！', 'error');
+        return;
+      }
+
+      const newRec = {
+        id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        type: currentRecordType,
+        category: selectedCategory,
+        amount: Math.round(amountVal * 100) / 100,
+        date: dateVal,
+        note: noteVal
+      };
+
+      records.unshift(newRec);
+      sortRecordsDesc();
+      saveRecordsToStorage();
+
+      // Clear amount and note for rapid next entry
+      document.getElementById('input-amount').value = '';
+      document.getElementById('input-note').value = '';
+
+      refreshAllViews();
+      showToast(`已儲存：${newRec.category} HK$${newRec.amount.toLocaleString()}`);
+    }
+
+    function sortRecordsDesc() {
+      records.sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return String(b.id).localeCompare(String(a.id));
+      });
+    }
+
+    // ==================== CUSTOM CATEGORY MODAL ====================
+    const EMOJI_CHOICES = ['🚗', '🅿️', '⚡', '⛽', '🔧', '⚠️', '🛣️', '💸', '🧽', '🛡️', '🚕', '🚇', '🍔', '☕', '🎁', '💰', '🧾', '🏥'];
+
+    function openAddCategoryModal() {
+      document.getElementById('new-cat-name').value = '';
+      selectedNewCatEmoji = '🚗';
+      const picker = document.getElementById('emoji-picker');
+      picker.innerHTML = EMOJI_CHOICES.map(em => `
+        <button type="button" onclick="pickCatEmoji('${em}', this)"
+          class="emoji-btn p-2 rounded-xl border ${em === selectedNewCatEmoji ? 'border-blue-500 bg-blue-50' : 'border-slate-200'} hover:bg-slate-100">
+          ${em}
+        </button>
+      `).join('');
+      const modal = document.getElementById('modal-category');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function pickCatEmoji(em, btn) {
+      selectedNewCatEmoji = em;
+      document.querySelectorAll('.emoji-btn').forEach(b => b.className = 'emoji-btn p-2 rounded-xl border border-slate-200 hover:bg-slate-100');
+      btn.className = 'emoji-btn p-2 rounded-xl border border-blue-500 bg-blue-50';
+    }
+
+    function closeAddCategoryModal() {
+      const modal = document.getElementById('modal-category');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function confirmAddCategory() {
+      const name = document.getElementById('new-cat-name').value.trim();
+      if (!name) {
+        showToast('請輸入分類名稱', 'error');
+        return;
+      }
+      if (categories.some(c => c.name === name && c.type === currentRecordType)) {
+        showToast('該分類已經存在！', 'error');
+        return;
+      }
+      categories.push({ name, icon: selectedNewCatEmoji, type: currentRecordType });
+      saveCategoriesToStorage();
+      selectCategory(name);
+      closeAddCategoryModal();
+      showToast(`已新增分類「${name}」`);
+    }
+
+    // ==================== HEADER & RECENT LIST ====================
+    function refreshAllViews() {
+      updateHeaderSummary();
+      renderRecentList();
+    }
+
+    function updateHeaderSummary() {
+      const now = new Date();
+      const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      let monthExp = 0;
+      records.forEach(r => {
+        if (r.type === 'expense' && r.date && r.date.startsWith(ym)) {
+          monthExp += Number(r.amount) || 0;
+        }
+      });
+      document.getElementById('header-month-total').textContent = `HK$${monthExp.toLocaleString()}`;
+      document.getElementById('header-subtitle').textContent = `共 ${records.length.toLocaleString()} 筆紀錄 · 本機已儲存`;
+    }
+
+    function getCategoryIcon(catName) {
+      const found = categories.find(c => c.name === catName);
+      return found ? found.icon : '🧾';
+    }
+
+    function renderRecentList() {
+      const container = document.getElementById('recent-list');
+      const top5 = records.slice(0, 5);
+      if (top5.length === 0) {
+        container.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">暫無紀錄，立即記下第一筆吧！</div>`;
+        return;
+      }
+      container.innerHTML = top5.map(r => renderRecordRowHtml(r, true)).join('');
+    }
+
+    function renderRecordRowHtml(r, compact = false) {
+      const isInc = r.type === 'income';
+      const amtColor = isInc ? 'text-emerald-600' : 'text-slate-900';
+      const amtPrefix = isInc ? '+' : '-';
+      const icon = getCategoryIcon(r.category);
+      return `
+        <div onclick="openEditModal('${escapeHtml(r.id)}')"
+          class="${compact ? 'py-2.5' : 'bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs'} flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/90 active:bg-slate-100 transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-lg shrink-0">
+              ${icon}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-bold text-slate-800">${escapeHtml(r.category)}</span>
+                <span class="text-[11px] text-slate-400 font-medium tabular-nums">${escapeHtml(r.date)}</span>
+              </div>
+              <div class="text-xs text-slate-500 truncate mt-0.5">
+                ${r.note ? escapeHtml(r.note) : '<span class="text-slate-300">無備註</span>'}
+              </div>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-sm sm:text-base font-extrabold tabular-nums ${amtColor}">
+              ${amtPrefix}$${Number(r.amount).toLocaleString()}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ==================== LEDGER & SEARCH LOGIC ====================
+    function populateFilterDropdowns() {
+      const yearSel = document.getElementById('filter-year');
+      const currentYearVal = yearSel.value;
+      const years = new Set();
+      records.forEach(r => {
+        if (r.date && r.date.length >= 4) years.add(r.date.slice(0, 4));
+      });
+      const sortedYears = Array.from(years).sort((a, b) => b.localeCompare(a));
+      yearSel.innerHTML = `<option value="ALL">所有年份 (${sortedYears.length})</option>` +
+        sortedYears.map(y => `<option value="${y}">${y} 年</option>`).join('');
+      if (sortedYears.includes(currentYearVal)) yearSel.value = currentYearVal;
+
+      const catSel = document.getElementById('filter-category');
+      const currentCatVal = catSel.value;
+      const catNames = new Set(categories.map(c => c.name));
+      records.forEach(r => { if (r.category) catNames.add(r.category); });
+      catSel.innerHTML = `<option value="ALL">所有分類</option>` +
+        Array.from(catNames).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      if (catNames.has(currentCatVal)) catSel.value = currentCatVal;
+    }
+
+    function getFilteredRecords() {
+      const q = document.getElementById('filter-search').value.trim().toLowerCase();
+      const y = document.getElementById('filter-year').value;
+      const m = document.getElementById('filter-month').value;
+      const c = document.getElementById('filter-category').value;
+
+      return records.filter(r => {
+        if (y !== 'ALL' && (!r.date || !r.date.startsWith(y))) return false;
+        if (m !== 'ALL' && (!r.date || r.date.slice(5, 7) !== m)) return false;
+        if (c !== 'ALL' && r.category !== c) return false;
+        if (q) {
+          const hay = `${r.note || ''} ${r.category || ''} ${r.date || ''} ${r.amount}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function resetAndRenderLedger() {
+      ledgerCurrentLimit = ledgerPageSize;
+      renderLedger();
+    }
+
+    function loadMoreLedger() {
+      ledgerCurrentLimit += ledgerPageSize;
+      renderLedger();
+    }
+
+    function renderLedger() {
+      const filtered = getFilteredRecords();
+      let expSum = 0;
+      let incSum = 0;
+      filtered.forEach(r => {
+        if (r.type === 'income') incSum += Number(r.amount) || 0;
+        else expSum += Number(r.amount) || 0;
+      });
+
+      document.getElementById('ledger-count-label').textContent = `符合條件：${filtered.length.toLocaleString()} 筆`;
+      document.getElementById('ledger-expense-sum').textContent = `支出：$${expSum.toLocaleString()}`;
+      document.getElementById('ledger-income-sum').textContent = `收入：$${incSum.toLocaleString()}`;
+
+      const listEl = document.getElementById('ledger-list');
+      const loadMoreWrap = document.getElementById('ledger-load-more-wrap');
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-200">找不到符合篩選條件的帳目紀錄</div>`;
+        loadMoreWrap.classList.add('hidden');
+        return;
+      }
+
+      const slice = filtered.slice(0, ledgerCurrentLimit);
+      listEl.innerHTML = slice.map(r => renderRecordRowHtml(r, false)).join('');
+
+      if (filtered.length > ledgerCurrentLimit) {
+        loadMoreWrap.classList.remove('hidden');
+      } else {
+        loadMoreWrap.classList.add('hidden');
+      }
+    }
+
+    // ==================== EDIT & DELETE RECORD MODAL ====================
+    function openEditModal(id) {
+      const rec = records.find(r => r.id === id);
+      if (!rec) return;
+
+      document.getElementById('edit-record-id').value = rec.id;
+      document.getElementById('edit-type').value = rec.type;
+
+      const editCatSel = document.getElementById('edit-category');
+      const allCatNames = Array.from(new Set([...categories.map(c => c.name), rec.category]));
+      editCatSel.innerHTML = allCatNames.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      editCatSel.value = rec.category;
+
+      document.getElementById('edit-date').value = rec.date;
+      document.getElementById('edit-amount').value = rec.amount;
+      document.getElementById('edit-note').value = rec.note || '';
+
+      const modal = document.getElementById('modal-edit');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeEditModal() {
+      const modal = document.getElementById('modal-edit');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function saveEditedRecord() {
+      const id = document.getElementById('edit-record-id').value;
+      const idx = records.findIndex(r => r.id === id);
+      if (idx === -1) return;
+
+      const amt = parseFloat(document.getElementById('edit-amount').value);
+      const dt = document.getElementById('edit-date').value;
+      if (!amt || amt <= 0 || !dt) {
+        showToast('請輸入有效日期及金額', 'error');
+        return;
+      }
+
+      records[idx] = {
+        ...records[idx],
+        type: document.getElementById('edit-type').value,
+        category: document.getElementById('edit-category').value,
+        date: dt,
+        amount: Math.round(amt * 100) / 100,
+        note: document.getElementById('edit-note').value.trim()
+      };
+
+      sortRecordsDesc();
+      saveRecordsToStorage();
+      closeEditModal();
+      refreshAllViews();
+      if (!document.getElementById('view-ledger').classList.contains('hidden')) {
+        renderLedger();
+      }
+      showToast('已更新帳目紀錄');
+    }
+
+    function deleteEditingRecord() {
+      const id = document.getElementById('edit-record-id').value;
+      records = records.filter(r => r.id !== id);
+      saveRecordsToStorage();
+      closeEditModal();
+      refreshAllViews();
+      if (!document.getElementById('view-ledger').classList.contains('hidden')) {
+        renderLedger();
+      }
+      showToast('已刪除該筆紀錄', 'info');
+    }
+
+    // ==================== ANALYTICS & CHARTS ====================
+    function populateStatYearDropdown() {
+      const sel = document.getElementById('stat-chart-year');
+      const prev = sel.value;
+      const years = new Set();
+      records.forEach(r => { if (r.date && r.date.length >= 4) years.add(r.date.slice(0, 4)); });
+      const sortedYears = Array.from(years).sort((a, b) => b.localeCompare(a));
+      sel.innerHTML = `<option value="ALL">全部年份</option>` +
+        sortedYears.map(y => `<option value="${y}">${y} 年</option>`).join('');
+      if (sortedYears.includes(prev)) sel.value = prev;
+    }
+
+    function renderAnalytics() {
+      let totalExp = 0, expCount = 0;
+      let totalInc = 0, incCount = 0;
+      const yearTotals = {};
+      const catTotalsAll = {};
+      const selectedChartYear = document.getElementById('stat-chart-year').value;
+      const catTotalsFiltered = {};
+
+      // Matrix data: year -> category -> sum
+      const matrix = {};
+      const allExpenseCats = new Set(['停車場', '油費', '充電', '維修', '突發', '隊道', '浪費']);
+
+      records.forEach(r => {
+        const amt = Number(r.amount) || 0;
+        const yr = (r.date && r.date.length >= 4) ? r.date.slice(0, 4) : '未知';
+
+        if (r.type === 'income') {
+          totalInc += amt;
+          incCount++;
+        } else {
+          totalExp += amt;
+          expCount++;
+          yearTotals[yr] = (yearTotals[yr] || 0) + amt;
+          catTotalsAll[r.category] = (catTotalsAll[r.category] || 0) + amt;
+          allExpenseCats.add(r.category);
+
+          if (!matrix[yr]) matrix[yr] = {};
+          matrix[yr][r.category] = (matrix[yr][r.category] || 0) + amt;
+
+          if (selectedChartYear === 'ALL' || yr === selectedChartYear) {
+            catTotalsFiltered[r.category] = (catTotalsFiltered[r.category] || 0) + amt;
+          }
+        }
+      });
+
+      document.getElementById('stat-total-expense').textContent = `$${totalExp.toLocaleString()}`;
+      document.getElementById('stat-expense-count').textContent = `${expCount.toLocaleString()} 筆支出`;
+      document.getElementById('stat-total-income').textContent = `$${totalInc.toLocaleString()}`;
+      document.getElementById('stat-income-count').textContent = `${incCount.toLocaleString()} 筆收入`;
+
+      const sortedTopCats = Object.entries(catTotalsAll).sort((a, b) => b[1] - a[1]);
+      if (sortedTopCats.length > 0) {
+        document.getElementById('stat-top-category').textContent = sortedTopCats[0][0];
+        document.getElementById('stat-top-category-amt').textContent = `$${sortedTopCats[0][1].toLocaleString()}`;
+      } else {
+        document.getElementById('stat-top-category').textContent = '-';
+        document.getElementById('stat-top-category-amt').textContent = '$0';
+      }
+
+      // 1. Annual Bar Chart
+      const sortedYears = Object.keys(yearTotals).sort();
+      const ctxAnnual = document.getElementById('chart-annual').getContext('2d');
+      if (annualChartInstance) annualChartInstance.destroy();
+      annualChartInstance = new Chart(ctxAnnual, {
+        type: 'bar',
+        data: {
+          labels: sortedYears,
+          datasets: [{
+            label: '年度總支出 (HKD)',
+            data: sortedYears.map(y => yearTotals[y]),
+            backgroundColor: '#2563EB',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, ticks: { font: { size: 10 } } },
+            x: { ticks: { font: { size: 10 } } }
+          }
+        }
+      });
+
+      // 2. Category Doughnut Chart
+      const catEntries = Object.entries(catTotalsFiltered).sort((a, b) => b[1] - a[1]);
+      const ctxCat = document.getElementById('chart-category').getContext('2d');
+      if (categoryChartInstance) categoryChartInstance.destroy();
+      categoryChartInstance = new Chart(ctxCat, {
+        type: 'doughnut',
+        data: {
+          labels: catEntries.map(e => e[0]),
+          datasets: [{
+            data: catEntries.map(e => e[1]),
+            backgroundColor: ['#2563EB', '#F59E0B', '#10B981', '#EF4444', '#8B5CF6', '#06B6D4', '#EC4899', '#64748B'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { boxWidth: 12, font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      // 3. Matrix Table
+      const catCols = Array.from(allExpenseCats);
+      const tableEl = document.getElementById('matrix-table');
+      let thead = `<thead class="bg-slate-100 text-slate-700 font-bold"><tr><th class="p-2.5 text-left sticky left-0 bg-slate-100">年份</th>`;
+      catCols.forEach(c => { thead += `<th class="p-2.5">${escapeHtml(c)}</th>`; });
+      thead += `<th class="p-2.5 bg-slate-200/70">年度總計</th></tr></thead>`;
+
+      let tbody = `<tbody class="divide-y divide-slate-100 tabular-nums">`;
+      const colSums = {};
+      sortedYears.forEach(y => {
+        let rowSum = 0;
+        tbody += `<tr class="hover:bg-slate-50"><td class="p-2.5 text-left font-bold text-slate-800 sticky left-0 bg-white">${escapeHtml(y)}</td>`;
+        catCols.forEach(c => {
+          const val = (matrix[y] && matrix[y][c]) ? matrix[y][c] : 0;
+          rowSum += val;
+          colSums[c] = (colSums[c] || 0) + val;
+          tbody += `<td class="p-2.5 text-slate-600">${val > 0 ? val.toLocaleString() : '-'}</td>`;
+        });
+        tbody += `<td class="p-2.5 font-extrabold text-slate-900 bg-slate-50">${rowSum.toLocaleString()}</td></tr>`;
+      });
+      tbody += `</tbody>`;
+
+      let tfoot = `<tfoot class="bg-slate-900 text-white font-bold tabular-nums"><tr><td class="p-2.5 text-left sticky left-0 bg-slate-900">總計</td>`;
+      catCols.forEach(c => {
+        tfoot += `<td class="p-2.5">${(colSums[c] || 0).toLocaleString()}</td>`;
+      });
+      tfoot += `<td class="p-2.5 text-amber-400">${totalExp.toLocaleString()}</td></tr></tfoot>`;
+
+      tableEl.innerHTML = thead + tbody + tfoot;
+    }
+
+    // ==================== IMPORT / EXPORT (.XLSX, .CSV, .JSON) ====================
+    function normalizeDateString(raw) {
+      if (!raw) return '';
+      if (raw instanceof Date && !isNaN(raw)) {
+        const y = raw.getFullYear();
+        const m = String(raw.getMonth() + 1).padStart(2, '0');
+        const d = String(raw.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      let s = String(raw).trim();
+      // Handle YYYYMMDD
+      if (/^\d{8}$/.test(s)) {
+        return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+      }
+      // Handle YYYY/MM/DD or YYYY-M-D
+      const match = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (match) {
+        return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`;
+      }
+      return s.slice(0, 10);
+    }
+
+    function handleFileImport(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const mode = document.querySelector('input[name="import-mode"]:checked').value;
+      const fileName = file.name.toLowerCase();
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          let importedRecords = [];
+
+          if (fileName.endsWith('.json')) {
+            const parsed = JSON.parse(e.target.result);
+            const arr = Array.isArray(parsed) ? parsed : (parsed.records || []);
+            importedRecords = arr.map((item, idx) => ({
+              id: item.id || `imp-${Date.now()}-${idx}`,
+              type: item.type === 'income' ? 'income' : 'expense',
+              category: String(item.category || '突發').trim(),
+              amount: Math.abs(parseFloat(item.amount)) || 0,
+              date: normalizeDateString(item.date),
+              note: String(item.note || '').trim()
+            })).filter(r => r.amount > 0 && r.date);
+          } else {
+            // Use SheetJS to parse .xlsx, .xls, or .csv cleanly
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+
+            workbook.SheetNames.forEach(sheetName => {
+              // Skip summary chart sheets if they don't look like transaction lists
+              if (sheetName.includes('統計') || sheetName.includes('總表')) return;
+              const sheet = workbook.Sheets[sheetName];
+              const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+              const isIncomeSheet = sheetName.includes('收入');
+
+              rows.forEach((row, idx) => {
+                // Support multiple column naming conventions (Chinese Excel export, AndroMoney CSV, generic)
+                const rawDate = row['日期'] || row['Date'] || row['date'];
+                const rawCat = row['分類'] || row['子分類'] || row['Category'] || row['category'];
+                const rawAmt = row['金額'] || row['金額 (HKD)'] || row['Amount'] || row['amount'];
+                const rawNote = row['備註'] || row['Note'] || row['note'] || '';
+                const rawType = row['類型'] || row['收支'] || row['Type'] || '';
+
+                const amt = Math.abs(parseFloat(String(rawAmt).replace(/,/g, '')));
+                const dateStr = normalizeDateString(rawDate);
+                const catStr = String(rawCat || '').trim();
+
+                if (!amt || amt <= 0 || !dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+                if (catStr === '總計' || catStr === '合計') return;
+
+                let recType = isIncomeSheet ? 'income' : 'expense';
+                if (String(rawType).includes('收入') || catStr === '收入') recType = 'income';
+
+                importedRecords.push({
+                  id: `imp-${sheetName}-${idx}-${dateStr}-${amt}`,
+                  type: recType,
+                  category: catStr || (recType === 'income' ? '收入' : '突發'),
+                  amount: Math.round(amt * 100) / 100,
+                  date: dateStr,
+                  note: String(rawNote).trim()
+                });
+              });
+            });
+          }
+
+          if (importedRecords.length === 0) {
+            showToast('檔案內找不到有效的帳目資料列，請確認格式！', 'error');
+            event.target.value = '';
+            return;
+          }
+
+          // Ensure any new categories from imported records are added to category list
+          const existingCatSet = new Set(categories.map(c => `${c.type}:${c.name}`));
+          importedRecords.forEach(r => {
+            const key = `${r.type}:${r.category}`;
+            if (!existingCatSet.has(key)) {
+              existingCatSet.add(key);
+              categories.push({
+                name: r.category,
+                icon: r.type === 'income' ? '💰' : '🧾',
+                type: r.type
+              });
+            }
+          });
+          saveCategoriesToStorage();
+
+          if (mode === 'replace') {
+            records = importedRecords;
+          } else {
+            // Merge without duplicating identical date+category+amount+note entries
+            const sigSet = new Set(records.map(r => `${r.date}|${r.type}|${r.category}|${r.amount}|${r.note}`));
+            let addedCount = 0;
+            importedRecords.forEach(r => {
+              const sig = `${r.date}|${r.type}|${r.category}|${r.amount}|${r.note}`;
+              if (!sigSet.has(sig)) {
+                sigSet.add(sig);
+                records.push(r);
+                addedCount++;
+              }
+            });
+            showToast(`成功匯入 ${addedCount.toLocaleString()} 筆新紀錄！`);
+          }
+
+          if (mode === 'replace') {
+            showToast(`已成功還原 ${records.length.toLocaleString()} 筆完整紀錄！`);
+          }
+
+          sortRecordsDesc();
+          saveRecordsToStorage();
+          refreshAllViews();
+          renderCategoryGrid();
+        } catch (err) {
+          console.error(err);
+          showToast('讀取檔案失敗，請確認檔案未損壞', 'error');
+        }
+        event.target.value = '';
+      };
+
+      if (fileName.endsWith('.json')) {
+        reader.readAsText(file, 'UTF-8');
+      } else {
+        reader.readAsArrayBuffer(file);
+      }
+    }
+
+    function exportToExcel() {
+      if (records.length === 0) {
+        showToast('目前沒有資料可匯出', 'error');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+
+      const expRows = records
+        .filter(r => r.type === 'expense')
+        .map(r => ({
+          '日期': r.date,
+          '分類': r.category,
+          '金額': r.amount,
+          '備註': r.note || ''
+        }));
+
+      const incRows = records
+        .filter(r => r.type === 'income')
+        .map(r => ({
+          '日期': r.date,
+          '分類': r.category,
+          '金額': r.amount,
+          '備註': r.note || ''
+        }));
+
+      const wsExp = XLSX.utils.json_to_sheet(expRows);
+      const wsInc = XLSX.utils.json_to_sheet(incRows);
+
+      XLSX.utils.book_append_sheet(wb, wsExp, '支出明細');
+      XLSX.utils.book_append_sheet(wb, wsInc, '收入明細');
+
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      XLSX.writeFile(wb, `閃電養車記帳備份_${todayStr}.xlsx`);
+      showToast('已匯出 Excel 檔案！');
+    }
+
+    function exportToCSV() {
+      if (records.length === 0) {
+        showToast('目前沒有資料可匯出', 'error');
+        return;
+      }
+      const header = ['類型', '日期', '分類', '金額', '備註'];
+      const lines = [header.join(',')];
+      records.forEach(r => {
+        const typeLabel = r.type === 'income' ? '收入' : '支出';
+        const safeNote = `"${String(r.note || '').replace(/"/g, '""')}"`;
+        const safeCat = `"${String(r.category || '').replace(/"/g, '""')}"`;
+        lines.push([typeLabel, r.date, safeCat, r.amount, safeNote].join(','));
+      });
+
+      // Add UTF-8 BOM so Excel opens Traditional Chinese cleanly
+      const csvContent = '\uFEFF' + lines.join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      a.href = url;
+      a.download = `閃電養車記帳備份_${todayStr}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出 CSV 檔案！');
+    }
+
+    function exportToJSON() {
+      const payload = {
+        app: '閃電養車記帳 Web',
+        exportedAt: new Date().toISOString(),
+        categories,
+        records
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      a.href = url;
+      a.download = `閃電養車記帳完整備份_${todayStr}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出 JSON 還原檔！');
+    }
+
+    // ==================== CUSTOM CONFIRM DIALOG ====================
+    function confirmClearAllData() {
+      document.getElementById('confirm-title').textContent = '確定要清空所有資料嗎？';
+      document.getElementById('confirm-message').textContent = '清空後無法復原，建議先匯出 Excel 或 JSON 備份。';
+      const modal = document.getElementById('modal-confirm');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      document.getElementById('confirm-ok-btn').onclick = () => {
+        records = [];
+        saveRecordsToStorage();
+        refreshAllViews();
+        closeConfirmModal();
+        showToast('已清空所有本機資料', 'info');
+      };
+    }
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('modal-confirm');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+  </script>
+</body>
+</html>
